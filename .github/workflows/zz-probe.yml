@@ -7,63 +7,35 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Host facts
+      - name: KVM
         run: |
-          echo "## host" >> $GITHUB_STEP_SUMMARY
-          { echo '```'; lscpu; echo '```'; } >> $GITHUB_STEP_SUMMARY
-          lscpu | grep -Ei 'vendor|model name|^cpu\(s\)'
-          echo "--- erms/pcid ---"
-          grep -o -m1 -E '\berms\b' /proc/cpuinfo || echo "NO ERMS"
-          grep -o -m1 -E '\bpcid\b' /proc/cpuinfo || echo "NO PCID"
-          echo "--- mem ---"; free -g
-          echo "--- disk ---"; df -h / /mnt || true
-          echo "--- nproc ---"; nproc
-      - name: KVM availability
-        run: |
-          echo "before: $(ls -l /dev/kvm 2>&1)"
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          echo "after:  $(ls -l /dev/kvm 2>&1)"
-          docker run --rm --device=/dev/kvm alpine ls -l /dev/kvm && echo "KVM-IN-CONTAINER: OK" || echo "KVM-IN-CONTAINER: FAIL"
-      - name: Bounded dockur boot
+          docker run --rm --device=/dev/kvm alpine ls -l /dev/kvm
+      - name: Boot and screenshot
         run: |
           set -x
-          # /mnt is the large Azure temp disk; the raw disk must not live on the small root fs.
           sudo mkdir -p /mnt/macstore && sudo chmod 777 /mnt/macstore
           vendor=$(lscpu | awk -F: '/Vendor ID/{gsub(/ /,"",$2);print $2}')
           cores=4; [ "$vendor" = "AuthenticAMD" ] && cores=1
-          echo "vendor=$vendor cores=$cores"
           t0=$(date +%s)
           docker run -d --name mac --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN \
-            -p 8006:8006 -p 2222:22 \
             -e VERSION=13 -e RAM_SIZE=8G -e CPU_CORES=$cores -e DISK_SIZE=64G \
             -e CPU_MODEL=Skylake-Client-v4 \
             -v /mnt/macstore:/storage dockurr/macos
-          for i in $(seq 1 20); do
+          for i in $(seq 1 22); do
             sleep 30
-            n=$(docker logs mac 2>&1 | grep -c "HANDOFF TO XNU" || true)
-            echo "t=$(( $(date +%s) - t0 ))s handoffs=$n storeMB=$(sudo du -sm /mnt/macstore | cut -f1)"
+            echo "t=$(( $(date +%s) - t0 ))s handoffs=$(docker logs mac 2>&1 | grep -c 'HANDOFF TO XNU' || true) storeMB=$(sudo du -sm /mnt/macstore | cut -f1)"
           done
-          echo "### dockur log (loop lines filtered)" >> $GITHUB_STEP_SUMMARY
-          { echo '```'; docker logs mac 2>&1 | grep -viE "BdsDxe|EXITBS|EB\.BST|B:BOOT|HANDOFF|End of efiboot" | tail -40; echo '```'; } >> $GITHUB_STEP_SUMMARY
           echo "TOTAL HANDOFFS: $(docker logs mac 2>&1 | grep -c 'HANDOFF TO XNU' || true)"
-          sudo du -sm /mnt/macstore
-          # The decisive evidence: what is actually on the guest's screen. A flat handoff
-          # count is consistent with BOTH "sitting at Recovery" and "hung"; a screenshot
-          # is not ambiguous.
-          pid=$(docker exec mac sh -c "pgrep -f qemu-system-x86_64 | head -1")
-          docker exec mac python3 -c "
-import socket,time
-s=socket.socket(socket.AF_UNIX); s.connect('/run/shm/monitor.sock'); s.settimeout(5)
-time.sleep(1)
-try: s.recv(65536)
-except Exception: pass
-s.sendall(b'screendump /storage/shot.ppm\n'); time.sleep(5)
-"
-          sudo ls -l /mnt/macstore/shot.ppm
+      - name: Capture the guest framebuffer
+        if: ${{ !cancelled() }}
+        run: |
+          set -x
+          docker exec mac python3 -c "import socket,time; s=socket.socket(socket.AF_UNIX); s.connect('/run/shm/monitor.sock'); s.settimeout(5); time.sleep(1); s.sendall(b'screendump /storage/shot.ppm\n'); time.sleep(6)"
           sudo chmod 644 /mnt/macstore/shot.ppm
-          sudo apt-get install -y -qq imagemagick
-          convert /mnt/macstore/shot.ppm /tmp/shot.png
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+          convert /mnt/macstore/shot.ppm -resize 900x /tmp/shot.png
           ls -l /tmp/shot.png
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

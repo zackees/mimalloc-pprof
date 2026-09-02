@@ -1,5 +1,7 @@
 name: zz-probe
-on: { workflow_dispatch: {} }
+on:
+  push:
+    branches: [spike/dockur-probe]
 jobs:
   probe:
     runs-on: ubuntu-24.04

@@ -1,0 +1,47 @@
+name: zz-probe
+on: { workflow_dispatch: {} }
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Host facts
+        run: |
+          echo "## host" >> $GITHUB_STEP_SUMMARY
+          { echo '```'; lscpu; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          lscpu | grep -Ei 'vendor|model name|^cpu\(s\)'
+          echo "--- erms/pcid ---"
+          grep -o -m1 -E '\berms\b' /proc/cpuinfo || echo "NO ERMS"
+          grep -o -m1 -E '\bpcid\b' /proc/cpuinfo || echo "NO PCID"
+          echo "--- mem ---"; free -g
+          echo "--- disk ---"; df -h / /mnt || true
+          echo "--- nproc ---"; nproc
+      - name: KVM availability
+        run: |
+          echo "before: $(ls -l /dev/kvm 2>&1)"
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          echo "after:  $(ls -l /dev/kvm 2>&1)"
+          docker run --rm --device=/dev/kvm alpine ls -l /dev/kvm && echo "KVM-IN-CONTAINER: OK" || echo "KVM-IN-CONTAINER: FAIL"
+      - name: Bounded dockur boot
+        run: |
+          set -x
+          # /mnt is the large Azure temp disk; the raw disk must not live on the small root fs.
+          sudo mkdir -p /mnt/macstore && sudo chmod 777 /mnt/macstore
+          vendor=$(lscpu | awk -F: '/Vendor ID/{gsub(/ /,"",$2);print $2}')
+          cores=4; [ "$vendor" = "AuthenticAMD" ] && cores=1
+          echo "vendor=$vendor cores=$cores"
+          t0=$(date +%s)
+          docker run -d --name mac --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN \
+            -p 8006:8006 -p 2222:22 \
+            -e VERSION=13 -e RAM_SIZE=8G -e CPU_CORES=$cores -e DISK_SIZE=64G \
+            -v /mnt/macstore:/storage dockurr/macos
+          for i in $(seq 1 24); do
+            sleep 30
+            n=$(docker logs mac 2>&1 | grep -c "HANDOFF TO XNU" || true)
+            echo "t=$(( $(date +%s) - t0 ))s handoffs=$n storeMB=$(sudo du -sm /mnt/macstore | cut -f1)"
+          done
+          echo "### dockur log (loop lines filtered)" >> $GITHUB_STEP_SUMMARY
+          { echo '```'; docker logs mac 2>&1 | grep -viE "BdsDxe|EXITBS|EB\.BST|B:BOOT|HANDOFF|End of efiboot" | tail -40; echo '```'; } >> $GITHUB_STEP_SUMMARY
+          echo "TOTAL HANDOFFS: $(docker logs mac 2>&1 | grep -c 'HANDOFF TO XNU' || true)"
+          sudo du -sm /mnt/macstore

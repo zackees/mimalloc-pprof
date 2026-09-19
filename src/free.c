@@ -75,6 +75,12 @@ static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool 
   }
 }
 
+// PROTOTYPE V2: forward declaration -- the generic free wrappers must run the double-free
+// check BEFORE dispatching to observers, otherwise a rejected double free is reported as a
+// real FREE event (it was reported nowhere before, because the hook used to sit *after* this
+// check inside `mi_free_block_local`). Found by `test-memory-events` in a MI_DEBUG build.
+static inline bool mi_check_is_double_free(const mi_page_t* page, const mi_block_t* block);
+
 // Forward declaration for multi-threaded collect
 static void mi_decl_noinline mi_free_try_collect_mt(mi_page_t* page, mi_block_t* mt_free) mi_attr_noexcept;
 
@@ -174,6 +180,7 @@ static void mi_decl_noinline mi_free_generic_local(mi_page_t* page, void* p) mi_
   mi_assert_internal(p!=NULL && page != NULL);
   mi_block_t* const block = (mi_page_has_interior_pointers(page) ? _mi_page_ptr_unalign(page, p) : mi_validate_block_from_ptr(page,p));
   const bool was_guarded = mi_block_check_unguard(page, block, p);
+  if mi_unlikely(mi_check_is_double_free(page, block)) return;   // PROTOTYPE V2: before the hook (see the forward decl above)
   _mi_memevt_on_free(page, block);   // PROTOTYPE V2: observers run here, still before the block is pushed on any free list
   mi_free_block_local(page, block, was_guarded, true /* track stats */, true /* check for a full page */);
 }

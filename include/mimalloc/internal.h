@@ -643,7 +643,6 @@ static inline bool _mi_observers_idle(void) {
 // misses the fast list-pop and lands in the hooked `_mi_malloc_generic`) is no longer
 // MI_PPROF-only -- the memory-events observers drive it too. A production version would
 // rename the field/functions to drop the `prof_` prefix.
-#define MI_FORCE_SLOW  1
 void        _mi_subproc_memevt_sync_observed(void);
 mi_decl_nodiscard mi_decl_export bool mi_prof_is_enabled(void) mi_attr_noexcept;   // (profile.h; stubbed to false when MI_PPROF=0)
 static inline bool _mi_force_slow_wanted(void) {

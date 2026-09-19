@@ -392,6 +392,10 @@ typedef struct mi_block_s {
 // existing `mi_free_generic_local` / `mi_free_generic_mt` slow paths -- and the free fast
 // path costs ZERO extra instructions while no observer is armed.
 #define MI_PAGE_OBSERVED                MI_ZU(0x04)
+// PROTOTYPE V2: the `prof_force_slow` machinery (poison `pages_free_direct` so every malloc
+// misses the fast list-pop and lands in the hooked `_mi_malloc_generic`) is no longer
+// MI_PPROF-only -- the memory-events observers drive it too.
+#define MI_FORCE_SLOW                   1
 #define MI_PAGE_FLAG_MASK               MI_ZU(0x07)
 #define MI_PAGE_FLAG_BITS               (3)
 typedef size_t mi_page_flags_t;
@@ -635,7 +639,7 @@ struct mi_theap_s {
   size_t                guarded_sample_rate;                 // sample rate (set to 0 to disable guarded pages)
   size_t                guarded_sample_count;                // current sample count (counting down to 0)
   #endif
-  #if MI_PPROF
+  #if MI_FORCE_SLOW   /* PROTO V2: was MI_PPROF -- memory-events drives this too now */
   bool                  prof_force_slow;                     // #267: poison `pages_free_direct` so every malloc misses
                                                                // the fast path and lands in `_mi_malloc_generic` (where the
                                                                // sampling countdown lives) while the profiler is running.

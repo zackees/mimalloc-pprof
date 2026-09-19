@@ -645,13 +645,12 @@ void        _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_si
 void        _mi_memevt_on_free_slow(mi_page_t* page, void* p);
 void        _mi_memevt_on_realloc_in_place_slow(mi_page_t* page, void* p, size_t request_size);
 
+// PROTOTYPE (proto/none): hooks compiled out entirely -- the instruction-count FLOOR.
 static inline void _mi_memevt_on_alloc(mi_page_t* page, void* p, size_t request_size) {
-  if mi_likely(_mi_observers_idle()) return;
-  _mi_memevt_on_alloc_slow(page, p, request_size);
+  (void)page; (void)p; (void)request_size;
 }
 static inline void _mi_memevt_on_free(mi_page_t* page, void* p) {
-  if mi_likely(_mi_observers_idle()) return;
-  _mi_memevt_on_free_slow(page, p);
+  (void)page; (void)p;
 }
 static inline void _mi_memevt_on_realloc_in_place(mi_page_t* page, void* p, size_t request_size) {
   if mi_likely(_mi_observers_idle()) return;

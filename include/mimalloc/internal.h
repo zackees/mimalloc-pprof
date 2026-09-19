@@ -633,7 +633,7 @@ size_t      _mi_prof_debug_records_compared(void);
 #define MI_OBSERVERS_INITIAL  (MI_OBSERVERS_MEMEVT_UNRESOLVED)
 #endif
 
-extern _Atomic(size_t) _mi_observers_armed;   // defined in memory-events.c
+extern mi_decl_hidden _Atomic(size_t) _mi_observers_armed;   // defined in memory-events.c
 
 static inline bool _mi_observers_idle(void) {
   return (mi_atomic_load_relaxed(&_mi_observers_armed) == 0);

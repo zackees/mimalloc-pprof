@@ -55,7 +55,7 @@ static _Atomic(size_t) memevt_state;
 // not share a line with anything written in steady state -- the accounting counters below are
 // written on every event once tracking is on, and false sharing there would hand the enabled
 // path the very cache-line ping-pong this issue is about.
-mi_decl_cache_align _Atomic(size_t) _mi_observers_armed = MI_OBSERVERS_INITIAL;
+mi_decl_cache_align mi_decl_hidden _Atomic(size_t) _mi_observers_armed = MI_OBSERVERS_INITIAL;
 
 // Publish this module's two bits. Order matters when arming: ON is set before UNRESOLVED is
 // cleared, so the word is never transiently zero while tracking is on.

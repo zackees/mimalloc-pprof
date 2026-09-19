@@ -641,13 +641,20 @@ static inline bool _mi_observers_idle(void) {
 
 // "memory-events.c": opt-in allocation-change accounting/callbacks (issue #20). Independent of
 // MI_PPROF: always compiled in and hooked; the runtime activation flag gates all real work.
-void        _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size);
-void        _mi_memevt_on_free_slow(mi_page_t* page, void* p);
-void        _mi_memevt_on_realloc_in_place_slow(mi_page_t* page, void* p, size_t request_size);
+// PROTOTYPE V1 (proto/v1-cold): the *_slow entry points are `noinline` + `cold` so GCC/clang
+// place them out of line in `.text.unlikely`, never inline them into the hot caller, and (with
+// `cold`) drop them out of the caller's register-allocation pressure. In addition
+// `_mi_memevt_on_alloc_slow` now RETURNS its `p` argument unchanged: that turns the alloc-side
+// call site into a sibling (tail) call -- `return _mi_memevt_on_alloc_slow(page, block, sz);` --
+// so `mi_malloc` does not have to keep `block` alive across the call and needs no stack frame.
+mi_decl_noinline mi_decl_cold void* _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size);
+mi_decl_noinline mi_decl_cold void  _mi_memevt_on_free_slow(mi_page_t* page, void* p);
+mi_decl_noinline mi_decl_cold void  _mi_memevt_on_realloc_in_place_slow(mi_page_t* page, void* p, size_t request_size);
 
-static inline void _mi_memevt_on_alloc(mi_page_t* page, void* p, size_t request_size) {
-  if mi_likely(_mi_observers_idle()) return;
-  _mi_memevt_on_alloc_slow(page, p, request_size);
+// V1: returns `p`, so callers in tail position can `return _mi_memevt_on_alloc(page,p,sz);`
+static inline void* _mi_memevt_on_alloc(mi_page_t* page, void* p, size_t request_size) {
+  if mi_likely(_mi_observers_idle()) return p;
+  return _mi_memevt_on_alloc_slow(page, p, request_size);
 }
 static inline void _mi_memevt_on_free(mi_page_t* page, void* p) {
   if mi_likely(_mi_observers_idle()) return;

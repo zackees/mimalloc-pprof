@@ -23,28 +23,12 @@ static void   mi_stat_free(const mi_page_t* page, const mi_block_t* block);
 // Free
 // ------------------------------------------------------
 
-// regular free of a (thread local) block pointer
-// fast path written carefully to prevent spilling on the stack
-static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
+// PROTOTYPE V1: the tail of the local free, split out so the hook check above can TAIL-CALL
+// a cold continuation instead of making a mid-function call (which forces a stack frame and
+// spill slots in `mi_free`).
+static inline void mi_free_block_local_finish(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
 {
   MI_UNUSED(was_guarded);
-  // #272 permanent detector: this fast path is reached directly from `mi_free_ex`'s xtid==0
-  // branch, bypassing `_mi_park_leave_if_parked` (see the comment above that function). If the
-  // owner is here while its own theap is mid-sweep (MI_PARK_SWEEPING), this free races the
-  // scavenger's walk. Zero cost in release builds; keep even if it stays quiet for a long time.
-  mi_assert_internal(mi_atomic_load_relaxed(&mi_page_theap(page)->tld->park_state) != MI_PARK_SWEEPING);
-  MI_GATE_ASSERT_HELD(mi_page_theap(page));   // #366: owner-private leaf (docs/purge-all-implementation.md §5.2)
-  // checks
-  if mi_unlikely(mi_check_is_double_free(page, block)) return;
-  #if MI_PPROF
-  // #267: check `has_metadata` here, before the call, not inside `_mi_prof_on_free` --
-  // that call is out-of-line, so a stopped/never-sampled page (the common case) would
-  // still pay a full function call on every free just to load one bool and return. `page`
-  // is already in a register/cache line at this point (used just above), so this is a
-  // single extra branch, not a new cache miss.
-  if mi_unlikely(page->has_metadata) { _mi_prof_on_free(page, block); }
-  #endif
-  _mi_memevt_on_free(page, block);
   if (!was_guarded) { mi_check_padding(page, block); }
   if (track_stats) { mi_stat_free(page, block); }
   #if (MI_DEBUG>0) && !MI_TRACK_ENABLED  && !MI_TSAN
@@ -71,6 +55,45 @@ static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool 
     _mi_page_unfull(page);
   }
 }
+
+// PROTOTYPE V1: cold, never-inlined continuation for "some observer wants this free".
+// It duplicates the free tail (inlined here), but only in `.text.unlikely`.
+static mi_decl_noinline mi_decl_cold void mi_free_block_local_observed(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
+{
+  #if MI_PPROF
+  if mi_unlikely(page->has_metadata) { _mi_prof_on_free(page, block); }
+  #endif
+  if mi_unlikely(!_mi_observers_idle()) { _mi_memevt_on_free_slow(page, block); }
+  mi_free_block_local_finish(page, block, was_guarded, track_stats, check_full);
+}
+
+// regular free of a (thread local) block pointer
+// fast path written carefully to prevent spilling on the stack
+static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
+{
+  MI_UNUSED(was_guarded);
+  // #272 permanent detector: this fast path is reached directly from `mi_free_ex`'s xtid==0
+  // branch, bypassing `_mi_park_leave_if_parked` (see the comment above that function). If the
+  // owner is here while its own theap is mid-sweep (MI_PARK_SWEEPING), this free races the
+  // scavenger's walk. Zero cost in release builds; keep even if it stays quiet for a long time.
+  mi_assert_internal(mi_atomic_load_relaxed(&mi_page_theap(page)->tld->park_state) != MI_PARK_SWEEPING);
+  MI_GATE_ASSERT_HELD(mi_page_theap(page));   // #366: owner-private leaf (docs/purge-all-implementation.md §5.2)
+  // checks
+  if mi_unlikely(mi_check_is_double_free(page, block)) return;
+  // PROTOTYPE V1: single merged "any observer interested?" test; on the taken side this is a
+  // SIBLING CALL, so nothing needs to stay live across it.
+  #if MI_PPROF
+  if mi_unlikely(page->has_metadata || !_mi_observers_idle())
+  #else
+  if mi_unlikely(!_mi_observers_idle())
+  #endif
+  {
+    mi_free_block_local_observed(page, block, was_guarded, track_stats, check_full);
+    return;
+  }
+  mi_free_block_local_finish(page, block, was_guarded, track_stats, check_full);
+}
+
 
 // Forward declaration for multi-threaded collect
 static void mi_decl_noinline mi_free_try_collect_mt(mi_page_t* page, mi_block_t* mt_free) mi_attr_noexcept;

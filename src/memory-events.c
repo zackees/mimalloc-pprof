@@ -258,7 +258,7 @@ static void memevt_dispatch(mi_hooks_tld_t* hooks, mi_memory_change_kind_t kind,
    original pointers available; it is committed only after the user callback returns.
    The shared suppression depth excludes callback-internal and moving-realloc internals
    from both observers. */
-void _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size) {
+mi_decl_noinline mi_decl_cold void* _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size) {
   #if !MI_DHAT
   MI_UNUSED(p);  // only DHAT consumes the block address (#373)
   #endif
@@ -271,8 +271,8 @@ void _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size) {
   // TLS, but ordering it before the peek would defeat the point: bail before ANY other
   // per-thread work).
   mi_hooks_tld_t* const hooks = _mi_hooks_tld_peek();
-  if (hooks == NULL) return;
-  if (hooks->memevt_suppress_depth > 0) return;
+  if (hooks == NULL) return p;
+  if (hooks->memevt_suppress_depth > 0) return p;
   // #266: never report allocator-internal metadata (mi_tld_t / mi_theap_t, allocated via
   // _mi_meta_zalloc onto subproc->theap_meta) as a user allocation. This is the sole
   // entry point DHAT's begin_alloc is reached through, so this one check excludes both
@@ -280,7 +280,7 @@ void _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size) {
   // (memevt_live_bytes/memevt_live_count are running deltas, so an unmatched free would
   // under/overflow them) -- DHAT's own free path needs no matching check since it looks
   // up the pointer in its own record table and no-ops when the alloc was never recorded.
-  if (_mi_meta_is_meta_page_safe(page)) return;  // adapted for issue #271: was _mi_meta_is_meta_page(mi_page_subproc(page), page)
+  if (_mi_meta_is_meta_page_safe(page)) return p;  // adapted for issue #271: was _mi_meta_is_meta_page(mi_page_subproc(page), page)
   #if MI_DHAT
   _mi_dhat_begin_alloc(page, p, request_size);
   #endif
@@ -293,6 +293,7 @@ void _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size) {
   #if MI_DHAT
   _mi_dhat_finish_event();
   #endif
+  return p;
 }
 
 // #266: unlike _mi_memevt_on_alloc above, the free/resize hooks are never reachable
@@ -308,7 +309,7 @@ void _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size) {
 // so nothing re-initializes it in that window) or after teardown already completed (see
 // free.c's "free'd after thread_done" comment). So: peek, and fall back to a local,
 // per-call scratch `mi_hooks_tld_t` instead of forcing -- see hooks-tld.h.
-void _mi_memevt_on_free_slow(mi_page_t* page, void* p) {
+mi_decl_noinline mi_decl_cold void _mi_memevt_on_free_slow(mi_page_t* page, void* p) {
   #if !MI_DHAT
   MI_UNUSED(p);  // only DHAT consumes the block address (#373)
   #endif
@@ -338,7 +339,7 @@ void _mi_memevt_on_free_slow(mi_page_t* page, void* p) {
   #endif
 }
 
-void _mi_memevt_on_realloc_in_place_slow(mi_page_t* page, void* p, size_t request_size) {
+mi_decl_noinline mi_decl_cold void _mi_memevt_on_realloc_in_place_slow(mi_page_t* page, void* p, size_t request_size) {
   #if !MI_DHAT
   MI_UNUSED(p);  // only DHAT consumes the block address (#373)
   #endif

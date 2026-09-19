@@ -121,8 +121,10 @@ static mi_decl_forceinline void* mi_page_malloc_zero(mi_theap_t* theap, mi_page_
   // poisons `theap->pages_free_direct` so this same function's fast-list-pop above always
   // misses (`block == NULL`) and falls through to `_mi_malloc_generic`. See
   // `mi_theap_t::prof_force_slow` in mimalloc/types.h.
-  _mi_memevt_on_alloc(page, block, size - MI_PADDING_SIZE);
-  return block;
+  // PROTOTYPE V1: tail-call position. `_mi_memevt_on_alloc` returns `p` unchanged, so when
+  // the observer IS armed this becomes `jmp _mi_memevt_on_alloc_slow` -- `block` does not
+  // have to survive the call, so `mi_malloc` needs no stack frame and no spill slots.
+  return _mi_memevt_on_alloc(page, block, size - MI_PADDING_SIZE);
 }
 
 // extra entries for improved efficiency in `alloc-aligned.c` (and in `page.c:mi_malloc_generic`.

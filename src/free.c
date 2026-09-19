@@ -63,7 +63,6 @@ static mi_decl_noinline mi_decl_cold void mi_free_block_local_observed(mi_page_t
   #if MI_PPROF
   if mi_unlikely(page->has_metadata) { _mi_prof_on_free(page, block); }
   #endif
-  if mi_unlikely(!_mi_observers_idle()) { _mi_memevt_on_free_slow(page, block); }
   mi_free_block_local_finish(page, block, was_guarded, track_stats, check_full);
 }
 
@@ -83,9 +82,9 @@ static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool 
   // PROTOTYPE V1: single merged "any observer interested?" test; on the taken side this is a
   // SIBLING CALL, so nothing needs to stay live across it.
   #if MI_PPROF
-  if mi_unlikely(page->has_metadata || !_mi_observers_idle())
+  if mi_unlikely(page->has_metadata)
   #else
-  if mi_unlikely(!_mi_observers_idle())
+  if (false)
   #endif
   {
     mi_free_block_local_observed(page, block, was_guarded, track_stats, check_full);

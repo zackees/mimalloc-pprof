@@ -652,14 +652,12 @@ mi_decl_noinline mi_decl_cold void  _mi_memevt_on_free_slow(mi_page_t* page, voi
 mi_decl_noinline mi_decl_cold void  _mi_memevt_on_realloc_in_place_slow(mi_page_t* page, void* p, size_t request_size);
 
 // V1: returns `p`, so callers in tail position can `return _mi_memevt_on_alloc(page,p,sz);`
+// V1-NONE (measurement only): V1's structure, memevt hooks compiled out -- isolates V1's
+// residual per-op hook cost from the frame/structure change.
 static inline void* _mi_memevt_on_alloc(mi_page_t* page, void* p, size_t request_size) {
-  if mi_likely(_mi_observers_idle()) return p;
-  return _mi_memevt_on_alloc_slow(page, p, request_size);
+  (void)page; (void)request_size; return p;
 }
-static inline void _mi_memevt_on_free(mi_page_t* page, void* p) {
-  if mi_likely(_mi_observers_idle()) return;
-  _mi_memevt_on_free_slow(page, p);
-}
+static inline void _mi_memevt_on_free(mi_page_t* page, void* p) { (void)page; (void)p; }
 static inline void _mi_memevt_on_realloc_in_place(mi_page_t* page, void* p, size_t request_size) {
   if mi_likely(_mi_observers_idle()) return;
   _mi_memevt_on_realloc_in_place_slow(page, p, request_size);

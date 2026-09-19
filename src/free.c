@@ -23,31 +23,10 @@ static void   mi_stat_free(const mi_page_t* page, const mi_block_t* block);
 // Free
 // ------------------------------------------------------
 
-// regular free of a (thread local) block pointer
-// fast path written carefully to prevent spilling on the stack
-static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
+// V1+V2: the tail of the local free, split out so the PPROF hook check can tail-call.
+static inline void mi_free_block_local_finish(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
 {
   MI_UNUSED(was_guarded);
-  // #272 permanent detector: this fast path is reached directly from `mi_free_ex`'s xtid==0
-  // branch, bypassing `_mi_park_leave_if_parked` (see the comment above that function). If the
-  // owner is here while its own theap is mid-sweep (MI_PARK_SWEEPING), this free races the
-  // scavenger's walk. Zero cost in release builds; keep even if it stays quiet for a long time.
-  mi_assert_internal(mi_atomic_load_relaxed(&mi_page_theap(page)->tld->park_state) != MI_PARK_SWEEPING);
-  MI_GATE_ASSERT_HELD(mi_page_theap(page));   // #366: owner-private leaf (docs/purge-all-implementation.md §5.2)
-  // checks
-  if mi_unlikely(mi_check_is_double_free(page, block)) return;
-  #if MI_PPROF
-  // #267: check `has_metadata` here, before the call, not inside `_mi_prof_on_free` --
-  // that call is out-of-line, so a stopped/never-sampled page (the common case) would
-  // still pay a full function call on every free just to load one bool and return. `page`
-  // is already in a register/cache line at this point (used just above), so this is a
-  // single extra branch, not a new cache miss.
-  if mi_unlikely(page->has_metadata) { _mi_prof_on_free(page, block); }
-  #endif
-  // PROTOTYPE V2: `_mi_memevt_on_free` no longer lives here. While an observer is armed
-  // every page carries MI_PAGE_OBSERVED, so `mi_free_ex_inner`'s xtid test never reaches
-  // this inlined helper directly -- it always routes through `mi_free_generic_local`,
-  // which fires the hook before calling us.
   if (!was_guarded) { mi_check_padding(page, block); }
   if (track_stats) { mi_stat_free(page, block); }
   #if (MI_DEBUG>0) && !MI_TRACK_ENABLED  && !MI_TSAN
@@ -73,6 +52,42 @@ static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool 
   else if mi_unlikely(check_full && mi_page_is_in_full(page)) {
     _mi_page_unfull(page);
   }
+}
+
+#if MI_PPROF
+static mi_decl_noinline mi_decl_cold void mi_free_block_local_prof(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
+{
+  _mi_prof_on_free(page, block);
+  mi_free_block_local_finish(page, block, was_guarded, track_stats, check_full);
+}
+#endif
+
+// regular free of a (thread local) block pointer
+// fast path written carefully to prevent spilling on the stack
+static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool was_guarded, bool track_stats, bool check_full)
+{
+  MI_UNUSED(was_guarded);
+  // #272 permanent detector: this fast path is reached directly from `mi_free_ex`'s xtid==0
+  // branch, bypassing `_mi_park_leave_if_parked` (see the comment above that function). If the
+  // owner is here while its own theap is mid-sweep (MI_PARK_SWEEPING), this free races the
+  // scavenger's walk. Zero cost in release builds; keep even if it stays quiet for a long time.
+  mi_assert_internal(mi_atomic_load_relaxed(&mi_page_theap(page)->tld->park_state) != MI_PARK_SWEEPING);
+  MI_GATE_ASSERT_HELD(mi_page_theap(page));   // #366: owner-private leaf (docs/purge-all-implementation.md §5.2)
+  // checks
+  if mi_unlikely(mi_check_is_double_free(page, block)) return;
+  #if MI_PPROF
+  // V1+V2: the remaining PPROF hook is restructured V1-style -- the taken side is a SIBLING
+  // CALL into a cold, never-inlined continuation, so `mi_free` needs no stack frame.
+  if mi_unlikely(page->has_metadata) {
+    mi_free_block_local_prof(page, block, was_guarded, track_stats, check_full);
+    return;
+  }
+  #endif
+  // PROTOTYPE V2: `_mi_memevt_on_free` no longer lives here. While an observer is armed
+  // every page carries MI_PAGE_OBSERVED, so `mi_free_ex_inner`'s xtid test never reaches
+  // this inlined helper directly -- it always routes through `mi_free_generic_local`,
+  // which fires the hook before calling us.
+  mi_free_block_local_finish(page, block, was_guarded, track_stats, check_full);
 }
 
 // Forward declaration for multi-threaded collect

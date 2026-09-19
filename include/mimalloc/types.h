@@ -385,8 +385,15 @@ typedef struct mi_block_s {
 // `in_full_queue` is true if the page is full and resides in the full queue (so we move it to a regular queue on free-ing)
 #define MI_PAGE_IN_FULL_QUEUE           MI_ZU(0x01)
 #define MI_PAGE_HAS_INTERIOR_POINTERS   MI_ZU(0x02)
-#define MI_PAGE_FLAG_MASK               MI_ZU(0x03)
-#define MI_PAGE_FLAG_BITS               (2)
+// PROTOTYPE V2 (fork-owned): "some observer wants to see every free from this page".
+// Set on every page while a memory-events observer is armed; cleared when the last one
+// disarms. Because it lives in the SAME low bits of `xthread_id` that `mi_free_ex_inner`
+// already tests with a single XOR, a free from an observed page automatically lands in the
+// existing `mi_free_generic_local` / `mi_free_generic_mt` slow paths -- and the free fast
+// path costs ZERO extra instructions while no observer is armed.
+#define MI_PAGE_OBSERVED                MI_ZU(0x04)
+#define MI_PAGE_FLAG_MASK               MI_ZU(0x07)
+#define MI_PAGE_FLAG_BITS               (3)
 typedef size_t mi_page_flags_t;
 
 // There are two special threadid's: 0 for pages that are abandoned (and not in a theap queue),

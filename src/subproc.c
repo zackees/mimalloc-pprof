@@ -412,6 +412,50 @@ void _mi_subproc_prof_sync_force_slow(void) {
 }
 #endif
 
+// PROTOTYPE V2 --------------------------------------------------------------------------
+// The same walk, but for the memory-events observers: sync `prof_force_slow` (which is what
+// poisons `pages_free_direct` and so forces every alloc onto the hooked generic path) AND
+// stamp/clear MI_PAGE_OBSERVED on every page currently queued in a theap.
+//
+// KNOWN PROTOTYPE GAPS (a production version must handle all of these):
+//  * abandoned pages are not in any theap queue, so they are missed here; their blocks are
+//    freed via `mi_free_block_mt` and would bypass the hook until reclaimed. Production must
+//    also walk `heap->arena_pages.pages_abandoned` (and the non-mapped abandoned set).
+//  * a theap created concurrently with this walk is covered by `_mi_theap_init`'s read of the
+//    same flag under `heap->theaps_lock` -- same trick MI_PPROF already uses -- but its pages
+//    only get the bit from `mi_page_set_theap`, so a page that already exists and is being
+//    re-parented mid-walk can be visited twice or zero times. Harmless for SETTING (idempotent
+//    atomic OR), NOT harmless for CLEARING.
+//  * disarm-while-other-threads-free: a thread may already be inside `mi_free_generic_local`
+//    with the hook about to run when the bit is cleared; the hook's own `_mi_observers_idle()`
+//    test still guards it, so the result is a missed-but-safe event, never a use-after-free.
+static bool mi_memevt_page_stamp(mi_theap_t* theap, mi_page_queue_t* pq, mi_page_t* page, void* arg1, void* arg2) {
+  MI_UNUSED(theap); MI_UNUSED(pq); MI_UNUSED(arg2);
+  mi_page_set_observed(page, (arg1 != NULL));
+  return true;
+}
+
+void _mi_subproc_memevt_sync_observed(void) {
+  const bool armed = !_mi_observers_idle();
+  mi_lock(&mi_subprocs_lock) {
+    for (mi_subproc_t* subproc = mi_subprocs; subproc != NULL; subproc = subproc->next) {
+      mi_lock(&subproc->heaps_lock) {
+        for (mi_heap_t* heap = subproc->heaps; heap != NULL; heap = heap->next) {
+          mi_lock(&heap->theaps_lock) {
+            for (mi_theap_t* theap = heap->theaps; theap != NULL; theap = theap->hnext) {
+              theap->prof_force_slow = _mi_force_slow_wanted();
+              if (armed) { _mi_theap_pages_free_direct_poison(theap); }
+              _mi_theap_visit_pages(theap, &mi_memevt_page_stamp, true /* include full */,
+                                    (armed ? (void*)theap : NULL), NULL);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+// ---------------------------------------------------------------------------------------
+
 
 mi_subproc_t* _mi_subproc_main_init(void) {
   mi_lock_init(&mi_subprocs_lock);

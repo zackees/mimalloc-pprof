@@ -1045,7 +1045,7 @@ static mi_page_t* mi_find_page(mi_theap_t* theap, size_t size, size_t huge_align
   mi_assert_internal(mi_page_immediate_available(page));
   mi_assert_internal(_mi_is_aligned(mi_page_slice_start(page), MI_PAGE_ALIGN));
   mi_assert_internal(_mi_ptr_page(mi_page_start(page))==page);
-  #if MI_PPROF
+  #if MI_FORCE_SLOW   /* PROTO V2: was MI_PPROF */
   // #267: same-thread, lock-free re-sync of `pages_free_direct` for this queue. A no-op
   // for `pq` outside the small-object range. While `theap->prof_force_slow` is still set
   // it is NOT a no-op -- it re-poisons the whole range to the empty page (see

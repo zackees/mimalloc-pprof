@@ -325,12 +325,15 @@ static bool dhat_env_size(const char* name, size_t* out) {
 static void dhat_publish_armed(size_t state) {
   if (state == DHAT_ENABLED) {
     mi_atomic_or_acq_rel(&_mi_observers_armed, MI_OBSERVERS_DHAT_ON);
+    _mi_subproc_memevt_sync_observed();   // PROTO V2
   }
   else {
     mi_atomic_and_acq_rel(&_mi_observers_armed, ~(size_t)MI_OBSERVERS_DHAT_ON);
+    _mi_subproc_memevt_sync_observed();   // PROTO V2
   }
   if (state != DHAT_UNINIT) {
     mi_atomic_and_acq_rel(&_mi_observers_armed, ~(size_t)MI_OBSERVERS_DHAT_UNRESOLVED);
+    _mi_subproc_memevt_sync_observed();   // PROTO V2
   }
 }
 

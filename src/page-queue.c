@@ -213,7 +213,7 @@ static inline void mi_theap_queue_first_update(mi_theap_t* theap, const mi_page_
 
   mi_page_t* page = pq->first;
   if (pq->first == NULL) page = _mi_page_empty_get();
-  #if MI_PPROF
+  #if MI_FORCE_SLOW   /* PROTO V2: was MI_PPROF */
   bool prof_poisoning = false;
   // #267: while the profiler is forcing this theap onto the slow path, substitute the
   // empty page for the real one here -- same effect as poisoning (every malloc misses the
@@ -238,7 +238,7 @@ static inline void mi_theap_queue_first_update(mi_theap_t* theap, const mi_page_
   // find index in the right direct page array
   const size_t idx = _mi_wsize_from_size(size);
   mi_page_t** const pages_free = theap->pages_free_direct;
-  #if MI_PPROF
+  #if MI_FORCE_SLOW   /* PROTO V2: was MI_PPROF */
   // #267: the "already set" short-circuit below assumes the whole [start..idx] range was
   // last written as one unit by THIS function -- true when only the owning thread ever
   // writes `pages_free_direct` (Bun's design: its poison/unpoison runs same-thread, at
@@ -282,7 +282,7 @@ static inline void mi_theap_queue_first_update(mi_theap_t* theap, const mi_page_
   }
 }
 
-#if MI_PPROF
+#if MI_FORCE_SLOW   /* PROTO V2: was MI_PPROF */
 // #267: force every entry to the empty page so the small-object fast path
 // (`alloc.c:mi_page_malloc_zero`, reached via `internal.h:_mi_theap_get_free_small_page`)
 // always misses and falls through to `_mi_malloc_generic`. Called only from

@@ -69,6 +69,8 @@ static void memevt_publish_armed(size_t state) {
   if (state != MEMEVT_UNINIT) {
     mi_atomic_and_acq_rel(&_mi_observers_armed, ~(size_t)MI_OBSERVERS_MEMEVT_UNRESOLVED);
   }
+  // PROTOTYPE V2: push the new armed/disarmed state out to every live theap and page.
+  _mi_subproc_memevt_sync_observed();
 }
 static mi_atomic_once_t memevt_once = { MI_ATOMIC_VAR_INIT(0), MI_LOCK_INITIALIZER };
 

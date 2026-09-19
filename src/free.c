@@ -44,7 +44,10 @@ static inline void mi_free_block_local(mi_page_t* page, mi_block_t* block, bool 
   // single extra branch, not a new cache miss.
   if mi_unlikely(page->has_metadata) { _mi_prof_on_free(page, block); }
   #endif
-  _mi_memevt_on_free(page, block);
+  // PROTOTYPE V2: `_mi_memevt_on_free` no longer lives here. While an observer is armed
+  // every page carries MI_PAGE_OBSERVED, so `mi_free_ex_inner`'s xtid test never reaches
+  // this inlined helper directly -- it always routes through `mi_free_generic_local`,
+  // which fires the hook before calling us.
   if (!was_guarded) { mi_check_padding(page, block); }
   if (track_stats) { mi_stat_free(page, block); }
   #if (MI_DEBUG>0) && !MI_TRACK_ENABLED  && !MI_TSAN
@@ -97,7 +100,7 @@ static inline void mi_free_block_mt(mi_page_t* page, mi_block_t* block, bool was
      owner thread's reusable list. Otherwise the owner can collect and reuse the
      address while DHAT still holds its old live record. This mirrors the local
      free ordering: callbacks run without allocator locks, before list reuse. */
-  _mi_memevt_on_free(page, block);
+  // PROTOTYPE V2: moved to `mi_free_generic_mt` (see the local-free comment above).
 
   // push atomically on the page thread free list
   mi_thread_free_t tf_new;
@@ -171,6 +174,7 @@ static void mi_decl_noinline mi_free_generic_local(mi_page_t* page, void* p) mi_
   mi_assert_internal(p!=NULL && page != NULL);
   mi_block_t* const block = (mi_page_has_interior_pointers(page) ? _mi_page_ptr_unalign(page, p) : mi_validate_block_from_ptr(page,p));
   const bool was_guarded = mi_block_check_unguard(page, block, p);
+  _mi_memevt_on_free(page, block);   // PROTOTYPE V2: observers run here, still before the block is pushed on any free list
   mi_free_block_local(page, block, was_guarded, true /* track stats */, true /* check for a full page */);
 }
 
@@ -179,6 +183,7 @@ static void mi_decl_noinline mi_free_generic_mt(mi_page_t* page, void* p, bool a
   mi_assert_internal(p!=NULL && page != NULL);
   mi_block_t* const block = (mi_page_has_interior_pointers(page) ? _mi_page_ptr_unalign(page, p) : mi_validate_block_from_ptr(page,p));
   const bool was_guarded = mi_block_check_unguard(page, block, p);
+  _mi_memevt_on_free(page, block);   // PROTOTYPE V2: observers run here, before publishing to xthread_free
   mi_free_block_mt(page, block, was_guarded, allow_collect);
 }
 

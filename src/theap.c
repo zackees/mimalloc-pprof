@@ -403,7 +403,7 @@ void _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld)
     theap->hnext = head;
     if (head!=NULL) { head->hprev = theap; }
     heap->theaps = theap;
-    #if MI_PPROF
+    #if MI_FORCE_SLOW   /* PROTO V2: was MI_PPROF */
     // #267: read the profiler's current run state and push under the SAME lock that
     // `_mi_subproc_prof_sync_force_slow` (subproc.c) holds while poisoning every theap in
     // this heap's list -- this serializes "am I in the list yet" against "is profiling
@@ -413,7 +413,7 @@ void _mi_theap_init(mi_theap_t* theap, mi_heap_t* heap, mi_tld_t* tld)
     // reflects the new state). `pages_free_direct` starts out fully poisoned regardless
     // (copied from the empty-theap template above, before any real page is queued), so no
     // separate poison call is needed here when force_slow comes back true.
-    theap->prof_force_slow = mi_prof_is_enabled();
+    theap->prof_force_slow = _mi_force_slow_wanted();   // PROTO V2: was mi_prof_is_enabled()
     #endif
   }
 }

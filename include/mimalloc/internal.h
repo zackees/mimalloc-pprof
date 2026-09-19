@@ -639,6 +639,17 @@ static inline bool _mi_observers_idle(void) {
   return (mi_atomic_load_relaxed(&_mi_observers_armed) == 0);
 }
 
+// PROTOTYPE V2: the `prof_force_slow` machinery (poison `pages_free_direct` so every malloc
+// misses the fast list-pop and lands in the hooked `_mi_malloc_generic`) is no longer
+// MI_PPROF-only -- the memory-events observers drive it too. A production version would
+// rename the field/functions to drop the `prof_` prefix.
+#define MI_FORCE_SLOW  1
+void        _mi_subproc_memevt_sync_observed(void);
+mi_decl_nodiscard mi_decl_export bool mi_prof_is_enabled(void) mi_attr_noexcept;   // (profile.h; stubbed to false when MI_PPROF=0)
+static inline bool _mi_force_slow_wanted(void) {
+  return (!_mi_observers_idle() || mi_prof_is_enabled());
+}
+
 // "memory-events.c": opt-in allocation-change accounting/callbacks (issue #20). Independent of
 // MI_PPROF: always compiled in and hooked; the runtime activation flag gates all real work.
 void        _mi_memevt_on_alloc_slow(mi_page_t* page, void* p, size_t request_size);
@@ -1626,6 +1637,15 @@ static inline void mi_page_set_has_interior_pointers(mi_page_t* page, bool has_a
   mi_page_flags_set(page, has_aligned, MI_PAGE_HAS_INTERIOR_POINTERS);
 }
 
+// PROTOTYPE V2 -----------------------------------------------------------------------------
+static inline bool mi_page_is_observed(const mi_page_t* page) {
+  return ((mi_page_flags(page) & MI_PAGE_OBSERVED) != 0);
+}
+static inline void mi_page_set_observed(mi_page_t* page, bool observed) {
+  mi_page_flags_set(page, observed, MI_PAGE_OBSERVED);
+}
+// ---------------------------------------------------------------------------------------
+
 static inline void mi_page_set_theap(mi_page_t* page, mi_theap_t* theap) {
   // mi_assert_internal(!mi_page_is_in_full(page));  // can happen when destroying pages on theap_destroy
   page->theap = theap;
@@ -1636,7 +1656,10 @@ static inline void mi_page_set_theap(mi_page_t* page, mi_theap_t* theap) {
   mi_threadid_t xtid_old = mi_page_xthread_id(page);
   mi_threadid_t xtid;
   do {
-    xtid = tid | (xtid_old & MI_PAGE_FLAG_MASK);
+    // PROTOTYPE V2: a page created (or reclaimed) while an observer is armed must come up
+    // already carrying MI_PAGE_OBSERVED, otherwise its frees would take the fast path and
+    // skip the hook. One extra relaxed load of an already-hot global on a cold path.
+    xtid = tid | (xtid_old & MI_PAGE_FLAG_MASK) | (_mi_observers_idle() ? 0 : MI_PAGE_OBSERVED);
   } while (!mi_atomic_cas_weak_release(&page->xthread_id, &xtid_old, xtid));
 }
 

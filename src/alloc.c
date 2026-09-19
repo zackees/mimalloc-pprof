@@ -29,7 +29,14 @@ terms of the MIT license. A copy of the license can be found in the file
 // Fast allocation in a page: just pop from the free list.
 // Fall back to generic allocation only if the list is empty.
 // Note: in release mode the (inlined) routine is about 7 instructions with a single test.
-static mi_decl_forceinline void* mi_page_malloc_zero(mi_theap_t* theap, mi_page_t* page, size_t size, bool zero, mi_page_t** ppage) mi_attr_noexcept
+// PROTOTYPE V2: `hooked` is a compile-time-constant template parameter. The ultra-fast
+// small-object path (`mi_theap_nonnull_malloc_small_zero`) passes `false` so NOT ONE memory-
+// events instruction is emitted there; the out-of-line `_mi_page_malloc_zero` entry (used by
+// `_mi_malloc_generic` in page.c and by alloc-aligned.c) passes `true`. While an observer is
+// armed, `theap->force_slow` poisons `pages_free_direct` so every allocation misses the fast
+// list-pop and lands in `_mi_malloc_generic` -- i.e. on the `hooked` side. Same mechanism the
+// MI_PPROF sampler already uses (#267, ported from oven-sh/mimalloc @ 942b8342, MIT).
+static mi_decl_forceinline void* mi_page_malloc_zero(mi_theap_t* theap, mi_page_t* page, size_t size, bool zero, mi_page_t** ppage, bool hooked) mi_attr_noexcept
 {
   MI_GATE_ASSERT_HELD(theap);   // #366: owner-private leaf (docs/purge-all-implementation.md §5.2)
   if (page->block_size != 0) { // not the empty theap
@@ -121,14 +128,14 @@ static mi_decl_forceinline void* mi_page_malloc_zero(mi_theap_t* theap, mi_page_
   // poisons `theap->pages_free_direct` so this same function's fast-list-pop above always
   // misses (`block == NULL`) and falls through to `_mi_malloc_generic`. See
   // `mi_theap_t::prof_force_slow` in mimalloc/types.h.
-  _mi_memevt_on_alloc(page, block, size - MI_PADDING_SIZE);
+  if (hooked) { _mi_memevt_on_alloc(page, block, size - MI_PADDING_SIZE); }
   return block;
 }
 
 // extra entries for improved efficiency in `alloc-aligned.c` (and in `page.c:mi_malloc_generic`.
 extern void* _mi_page_malloc_zero(mi_theap_t* theap, mi_page_t* page, size_t size, bool zero) mi_attr_noexcept {
   MI_GATE_ASSERT_HELD(theap);   // #366: owner-private leaf (also asserted by the inlined body; kept here as the out-of-line entry)
-  return mi_page_malloc_zero(theap, page, size, zero, NULL);
+  return mi_page_malloc_zero(theap, page, size, zero, NULL, true /* hooked */);
 }
 
 // main allocation primitives for small and generic allocation
@@ -195,7 +202,7 @@ static mi_decl_forceinline mi_decl_restrict void* mi_theap_malloc_small_zero_non
 
   // get page in constant time, and allocate from it
   mi_page_t* page = _mi_theap_get_free_small_page(theap, size + MI_PADDING_SIZE);
-  void* const p = mi_page_malloc_zero(theap, page, size + MI_PADDING_SIZE, zero, ppage);
+  void* const p = mi_page_malloc_zero(theap, page, size + MI_PADDING_SIZE, zero, ppage, false /* NOT hooked: zero-cost fast path */);
   mi_track_malloc(p,size,zero);
 
   #if MI_DEBUG>3

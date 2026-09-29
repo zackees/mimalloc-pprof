@@ -699,6 +699,11 @@ typedef struct mi_page_s {
 #endif
 // ... and only while the theap holds at most this many pages of the page's bin (0: none, so its
 // next allocation of the bin would open a new page)
+// #530 experiment: 0 = an emptied large page is not retired on its theap but freed to the arena,
+// whose resident-first claiming lets any bin or thread reuse its resident slices
+#ifndef MI_RETIRE_LARGE_PAGES
+#define MI_RETIRE_LARGE_PAGES             (1)
+#endif
 #ifndef MI_RECLAIM_ON_FREE_LARGE_MAX_PAGES
 #define MI_RECLAIM_ON_FREE_LARGE_MAX_PAGES  (0)
 #endif

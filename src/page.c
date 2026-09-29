@@ -533,7 +533,11 @@ void _mi_page_retire(mi_page_t* page) mi_attr_noexcept {
   #if MI_RETIRE_CYCLES > 0
   const size_t bsize = mi_page_block_size(page);
   if mi_likely( /* bsize < MI_MAX_RETIRE_SIZE && */ !mi_page_queue_is_special(pq)) {  // not full or huge queue?
-    if (pq->last==page && pq->first==page) { // the only page in the queue?
+    if (pq->last==page && pq->first==page     // the only page in the queue?
+        #if !MI_RETIRE_LARGE_PAGES
+        && bsize <= MI_MEDIUM_MAX_OBJ_SIZE        // #530: an emptied large page goes back to the arena (experiment)
+        #endif
+       ) {
       mi_theap_t* theap = mi_page_theap(page);
       #if MI_STAT>0
       mi_theap_stat_counter_increase(theap, pages_retire, 1);

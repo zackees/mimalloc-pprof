@@ -7,7 +7,7 @@
 # under-stating truncates live caches. See docs/ci-toml.md.
 schema  = 3
 profile = "cpp-rust-library"
-linter  = "zackees/ci.yml@92106df315bd28de24ef1808c893c91a5859122d"
+linter  = "zackees/ci.yml@dbe7551a381fc67dc0bbbf6c01d13574fc32a9f8"
 
 # ── Platforms ────────────────────────────────────────────────────────────────
 # Seven build/run targets, read from .github/workflows/cross.yml's build and test matrices plus

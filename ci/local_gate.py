@@ -42,7 +42,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # The zackees/ci.yml commit whose ci_lint this repository uses; python-lint.yml's `ci-mode` job
 # checks out the same SHA (ci/tests/test_local_gate.py keeps the two in step).
-CI_LINT_REF = "0d0c5545b0f574f31c70fae2f961863984a13eae"
+CI_LINT_REF = "dbe7551a381fc67dc0bbbf6c01d13574fc32a9f8"
 LANES = ("lint",)
 # One pinned tool environment: the versions python-lint.yml used to `pip install`.
 TOOLS = (

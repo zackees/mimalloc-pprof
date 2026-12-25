@@ -2,7 +2,7 @@
 #
 # Before every push, from a clean, committed tree:
 #
-#   uvx --from git+https://github.com/zackees/ci.yml@0d0c5545b0f574f31c70fae2f961863984a13eae ci-lint local-gate run
+#   uvx --from git+https://github.com/zackees/ci.yml@dbe7551a381fc67dc0bbbf6c01d13574fc32a9f8 ci-lint local-gate run
 #
 # runs `run` below and, on success, stamps HEAD with a tree-bound `Local-Gate:` trailer plus one
 # `Ci-Attestation:` trailer per gate in ci-attestations.yml. python-lint.yml's `ci-mode` job

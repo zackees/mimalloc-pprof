@@ -44,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           git init -q "$RUNNER_TEMP/ci-lint"
-          git -C "$RUNNER_TEMP/ci-lint" fetch -q --depth=1 https://github.com/zackees/ci.yml 0d0c5545b0f574f31c70fae2f961863984a13eae
+          git -C "$RUNNER_TEMP/ci-lint" fetch -q --depth=1 https://github.com/zackees/ci.yml ac7e6e6bf3c631a54578aad287584611188fd0be
           git -C "$RUNNER_TEMP/ci-lint" checkout -q FETCH_HEAD
       - name: Local gate attestation
         id: gate

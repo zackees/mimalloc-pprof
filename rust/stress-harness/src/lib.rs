@@ -227,7 +227,13 @@ pub fn sibling_bin(name: &str) -> std::path::PathBuf {
             }
         }
     }
-    dir.join(file_name)
+    // Newer Cargo runs tests from `<profile>/build/<package>/<hash>/out/`, so walk up to
+    // `<profile>/`. `is_file` skips the per-package directories that share a binary's name.
+    dir.ancestors()
+        .take(5)
+        .map(|parent| parent.join(&file_name))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| dir.join(&file_name))
 }
 
 pub fn run_scenario(

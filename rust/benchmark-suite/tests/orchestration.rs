@@ -53,7 +53,7 @@ fn raw_run_requires_every_allocator_in_every_block() {
                     allocator_version: "test".into(),
                     allocator_source_sha: "a".repeat(40),
                     allocator_library_sha256: "b".repeat(64),
-                    child_binary_sha256: format!("{:0<64}", &"c".repeat(ordinal + 1)),
+                    child_binary_sha256: format!("{:0<64}", "c".repeat(ordinal + 1)),
                     scenario_id: "tiny-fixed-16".into(),
                     scenario_version: CORE_SUITE_VERSION.into(),
                     thread_point: "1".into(),

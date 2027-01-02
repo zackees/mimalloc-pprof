@@ -436,7 +436,12 @@ jobs:
           under="${TARGET//-/_}"
           eval "existing=\${CFLAGS_${under}:-}"
           echo "CFLAGS_${under}=${existing} -fno-omit-frame-pointer" >> "$GITHUB_ENV"
-          if [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+          # Newer soldr exports its linker flags per target. CARGO_ENCODED_RUSTFLAGS
+          # hides that variable completely, so extend it instead of setting ours.
+          target_flags="CARGO_TARGET_$(tr '[:lower:]' '[:upper:]' <<<"$under")_RUSTFLAGS"
+          if [ -z "${CARGO_ENCODED_RUSTFLAGS:-}" ] && [ -n "${!target_flags:-}" ]; then
+            echo "${target_flags}=${!target_flags} -Cforce-frame-pointers=yes" >> "$GITHUB_ENV"
+          elif [ -n "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
             printf 'CARGO_ENCODED_RUSTFLAGS=%s\037-Cforce-frame-pointers=yes\n' \
               "$CARGO_ENCODED_RUSTFLAGS" >> "$GITHUB_ENV"
           else
@@ -453,8 +458,11 @@ jobs:
           eval "cflags=\${CFLAGS_${TARGET//-/_}:-}"
           case "$cflags" in *-fno-omit-frame-pointer*) ;; *)
             echo "::error::CFLAGS_${TARGET//-/_} lost -fno-omit-frame-pointer: '$cflags'"; exit 1;; esac
-          case "${CARGO_ENCODED_RUSTFLAGS:-}" in *force-frame-pointers*) ;; *)
-            echo "::error::CARGO_ENCODED_RUSTFLAGS lost -Cforce-frame-pointers"; exit 1;; esac
+          # Check the variable cargo will use: the encoded one hides the per-target one.
+          target_flags="CARGO_TARGET_$(tr 'a-z-' 'A-Z_' <<<"$TARGET")_RUSTFLAGS"
+          rustflags="${CARGO_ENCODED_RUSTFLAGS:-${!target_flags:-}}"
+          case "$rustflags" in *force-frame-pointers*) ;; *)
+            echo "::error::the effective rustflags lost -Cforce-frame-pointers: '$rustflags'"; exit 1;; esac
       - name: Build test binaries through Soldr
         env:
           TARGET: ${{ matrix.target }}

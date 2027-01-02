@@ -348,8 +348,9 @@ jobs:
             container: ''
             python: uv run
             # Distro packagers build for a generic CPU. The run stage scans the shipped
-            # instruction stream rather than trusting the flag.
-            cmake: -DMI_PPROF=ON -DMI_NO_OPT_ARCH=ON
+            # instruction stream rather than trusting the flag. Name the baseline: Ubuntu
+            # 26.04's amd64v3 GCC compiles for x86-64-v3 unless it is told otherwise.
+            cmake: -DMI_PPROF=ON -DMI_NO_OPT_ARCH=ON -DCMAKE_C_FLAGS=-march=x86-64
             target: mimalloc-static
             kind: lib
           - config: isa-arch

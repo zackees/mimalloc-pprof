@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 fn concurrent_dumps_and_reentrant_vec_writer_do_not_deadlock() {
     common::start(4096, 71);
     let keep_samples: Vec<_> = (0..128)
-        .map(|_| Box::leak(Box::new([0_u8; 4096])))
+        // Without black_box the optimizer may drop these never-read allocations,
+        // and then there is nothing to sample.
+        .map(|_| std::hint::black_box(Box::leak(Box::new([0_u8; 4096]))))
         .collect();
     let workers: Vec<_> = (0..8)
         .map(|_| {

@@ -1754,7 +1754,7 @@ LIKE_CI_BUILDS: list[LikeCiBuild] = [
     ),
     LikeCiBuild(
         "isa-portable",
-        ("-DMI_PPROF=ON", "-DMI_NO_OPT_ARCH=ON"),
+        ("-DMI_PPROF=ON", "-DMI_NO_OPT_ARCH=ON", "-DCMAKE_C_FLAGS=-march=x86-64"),
         target="mimalloc-static",
         kind="lib",
     ),
